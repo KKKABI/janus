@@ -1,7 +1,8 @@
 from functools import reduce
 from operator import mul
+from torch.cuda.streams import Stream, Event
 from Opara import ModelProfiler
-
+import sys
 from collections import deque
 import os
 path = os.path.abspath(os.path.dirname(__file__))
@@ -9,10 +10,10 @@ output_file_path = path + '/profile_result/output.txt'
 output_file = open(output_file_path, "w")
 
 
-def launch(nodes, result, in_degree, sharedMemPerBlock, regsPerBlock, maxThreadsPerBlock):
+def launch(nodes, result, in_degree, sharedMemPerBlock, regsPerBlock, maxThreadsPerBlock, all_streams, Priority_range):
     def is_mem_access_intensive(node):
         memory_intensive_op = ['add', 'cast', 'ceil', 'clip', 'concat', 'exp', 'floor', 'log', 
-                            'gelu', 'neg', 'pow', 'reciprocal', 'relu', 'sigmoid', 'slice', 'relu'
+                            'gelu', 'neg', 'pow', 'reciprocal', 'relu', 'sigmoid', 'slice', 'relu',
                             'sqrt', 'sub', 'tanh', 'transpose', 'unsqueeze', 'view', 'avg_pool',
                             'reshape', 'max_pool', 'adaptive_avg_pool', 'adaptive_max_pool', 'premute',
                             'flatten', 'dropout', 'batch_norm', 'layer_norm', 'instance_norm', 'contiguous', 'ones', 'to']
@@ -47,40 +48,65 @@ def launch(nodes, result, in_degree, sharedMemPerBlock, regsPerBlock, maxThreads
 
         return ret_node_name
     
+     # 初始化队列
     memory_queue = deque()
-    not_memory_queue = deque()
-    for node_name, degree in in_degree.items():
-        if degree == 0:
-            if is_mem_access_intensive(nodes.get(node_name)):
-                memory_queue.append(node_name)
+    compute_queue = deque()
+    last_stage_nodes = []
+    layer_index = 0
+
+    # 当前轮 ready 节点（每轮使用新的容器记录 ready 节点）
+    ready_nodes = [name for name, deg in in_degree.items() if deg == 0]
+    
+    def enqueue_ready_nodes(ready_nodes):
+        memory_queue.clear()
+        compute_queue.clear()
+        for name in ready_nodes:
+            if is_mem_access_intensive(nodes[name]):
+                memory_queue.append(name)
             else:
-                not_memory_queue.append(node_name)
+                compute_queue.append(name)
+
+    enqueue_ready_nodes(ready_nodes)
+
     flag = True
-    while memory_queue or not_memory_queue:
+    while memory_queue or compute_queue:
+        current_stage_nodes = []
+        layer_event = Event()
+        current_ready_set = set(memory_queue) | set(compute_queue)
 
-        flag = not flag
-        if memory_queue and not_memory_queue:
-            if flag:
-                q = memory_queue
-            else:
-                q = not_memory_queue
-        else:
-            if memory_queue:
-                q = memory_queue
-            else:
-                q = not_memory_queue
-        cur_node_name = pop_from_queue(q)
-        result.append(cur_node_name)
+        while memory_queue or compute_queue:
+            flag = not flag
+            q = memory_queue if (flag and memory_queue) else compute_queue if compute_queue else memory_queue
+            node_name = pop_from_queue(q)
+            node = nodes[node_name]
+            node.layer_event = layer_event
+            node.layer_index = layer_index
 
-        for succ_node in nodes.get(cur_node_name).users:
-            in_degree[succ_node.name] -= 1
-            if in_degree[succ_node.name] == 0:
-                if is_mem_access_intensive(nodes.get(succ_node.name)):
-                    memory_queue.append(succ_node.name)
-                else:
-                    not_memory_queue.append(succ_node.name)
+            # 分配流（越早分配流优先级越高）
+            stream = all_streams[len(current_stage_nodes) % len(all_streams)]
+            node.stream = stream
+
+            # 显式同步：等待上个阶段所有节点的 event
+            for i, prev_node_name in enumerate(last_stage_nodes):
+                if i == 0:
+                    node.event_to_wait == nodes[prev_node_name].layer_event
+
+            current_stage_nodes.append(node_name)
+            result.append(node_name)
+
+        # 更新下一阶段
+        next_ready = []
+        for name in current_ready_set:
+            for user in nodes[name].users:
+                in_degree[user.name] -= 1
+                if in_degree[user.name] == 0:
+                    next_ready.append(user.name)
+
+        enqueue_ready_nodes(next_ready)
+        last_stage_nodes = current_stage_nodes
+        layer_index += 1
+
     return result
-
 
 import json
 import os
@@ -160,7 +186,7 @@ def get_resource_from_json(path):
     return node2kernels, sharedMemPerBlock, regsPerBlock, maxThreadsPerBlock
 
 
-def get_topo(fx_nodes, sharedMemPerBlock, regsPerBlock, maxThreadsPerBlock):
+def get_topo(fx_nodes, sharedMemPerBlock, regsPerBlock, maxThreadsPerBlock, all_streams, Priority_range):
     nodes = {node.name: node for node in fx_nodes}
     in_degree = {node.name: 0 for node in nodes.values()}
     for node in nodes.values():
@@ -169,11 +195,11 @@ def get_topo(fx_nodes, sharedMemPerBlock, regsPerBlock, maxThreadsPerBlock):
     visited = set()
     result = []
     # print("fx_nodes", nodes.keys(), file=output_file)
-    result = launch(nodes, result, in_degree, sharedMemPerBlock, regsPerBlock, maxThreadsPerBlock)
+    result = launch(nodes, result, in_degree, sharedMemPerBlock, regsPerBlock, maxThreadsPerBlock, all_streams, Priority_range)
 
     return result, nodes
 
-def recompile(model_class_name, graph_module, inputs):
+def recompile(model_class_name, graph_module, inputs, all_streams, Priority_range):
     
     path = os.path.abspath(os.path.dirname(__file__))
     # model_class_name = graph_module.__class__.__name__
@@ -184,11 +210,28 @@ def recompile(model_class_name, graph_module, inputs):
         ModelProfiler.profile(graph_module, inputs, path)
     node2kernels, sharedMemPerBlock, regsPerBlock, maxThreadsPerBlock = get_resource_from_json(path)
 
+    with open('node2kernels.txt', 'w') as f:
+        sys.stdout = f
+        count = 0
+        num = 0
+        for item in node2kernels:
+            if len(item) > 1:
+               count = count + 1
+            if len(item) > num:
+                num = len(item)
+            print(item)
+        print("num = ", num)
+        print("count = ", count)
+    sys.stdout = sys.__stdout__
+
     for i, node in enumerate(graph_module.graph.nodes):
         if not hasattr(node, 'info'):
             setattr(node, 'info', node2kernels[i])
 
-    result, torch_nodes = get_topo(graph_module.graph.nodes, sharedMemPerBlock, regsPerBlock, maxThreadsPerBlock)
+   
+        
+
+    result, torch_nodes = get_topo(graph_module.graph.nodes, sharedMemPerBlock, regsPerBlock, maxThreadsPerBlock, all_streams, Priority_range)
 
     size = len(result)
     for i in range(size - 1):
@@ -196,3 +239,14 @@ def recompile(model_class_name, graph_module, inputs):
     # print(graph_module.graph, file=output_file)
     graph_module.graph.lint()
     graph_module.recompile()
+
+    
+
+    with open('output.txt', 'w') as f:
+        sys.stdout = f
+        for node in graph_module.graph.nodes:
+            if node.info:  
+                names = [kernel["name"] for kernel in node.info]
+                print(';'.join(names))  
+        sys.stdout = sys.__stdout__
+    

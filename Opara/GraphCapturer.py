@@ -4,12 +4,21 @@ import torch._dynamo as dynamo
 from Opara import OperatorLauncher
 from Opara import StreamAllocator
 from torch._functorch.partitioners import draw_graph
+from collections import defaultdict,deque
+from torch.cuda.streams import Stream, Event
+from Opara import priority_streams
 import os
 path = os.path.abspath(os.path.dirname(__file__))
 output_file_path = path + '/profile_result/output.txt'
 output_file = open(output_file_path, "w")
 
 class Scheduler(Interpreter):
+
+    def __init__(self, module , sync_stream):
+        super().__init__(module)
+        self.layer_nodes = defaultdict(list)
+        self.sync_stream = sync_stream
+
     def run_node(self, n):
         """
         Run a specific node ``n`` and return the result.
@@ -24,9 +33,11 @@ class Scheduler(Interpreter):
             Any: The result of executing ``n``
         """
         # print(n)
-        for event in n.event_to_wait:
-            # print(n.name, n.stream)
-            n.stream.wait_event(event)
+        # for event in n.event_to_wait:
+        #     # print(n.name, n.stream)
+        #     n.stream.wait_event(event)
+        if n.event_to_wait :
+            n.stream.wait_event(n.event_to_wait)
         torch.cuda.set_stream(stream=n.stream)
 
         args, kwargs = self.fetch_args_kwargs_from_env(n)
@@ -35,45 +46,81 @@ class Scheduler(Interpreter):
         
         self.env[n] = getattr(self, n.op)(n.target, args, kwargs)
         
-        # n.event.record(n.stream)
+        n.event.record(n.stream)
 
-        is_record = False
-        for user in n.users:
-            if n.stream != user.stream:
-                if is_record is False:
-                    n.event.record(n.stream)
-                    is_record = True
+        # is_record = False
+        # for user in n.users:
+        #     if n.stream != user.stream:
+        #         if is_record is False:
+        #             n.event.record(n.stream)
+        #             is_record = True
         return self.env[n]
     
+    def record_layer_completion(self,index):
+           
+            for node in self.layer_nodes[index]:
+                self.sync_stream.wait_event(node.event)
+         
+            node.layer_event.record(self.sync_stream)
+    
     def run(self, *args):
-        """
-        Run `module` via interpretation and return the result.
-
-        Args:
-            *args: The arguments to the Module to run, in positional order
-            initial_env (Optional[Dict[Node, Any]]): An optional starting environment for execution.
-                This is a dict mapping `Node` to any value. This can be used, for example, to
-                pre-populate results for certain `Nodes` so as to do only partial evaluation within
-                the interpreter.
-            enable_io_processing (bool): If true, we process the inputs and outputs with graph's process_inputs and
-                process_outputs function first before using them.
-
-        Returns:
-            Any: The value returned from executing the Module
-        """
+       
         self.env = {}
         self.args_iter = iter(args)
-        # Positional function args are consumed left-to-right byp
-        # `placeholder` nodes. Use an iterator to keep track of
-        # position and extract those values.
-        # print("run_node->len(graph.nodes):", len(self.module.graph.nodes))
+        index = -1
+        
         for node in self.module.graph.nodes:
-            # print("run_node->node:", node)
+            if hasattr(node, 'layer_index'):
+                self.layer_nodes[node.layer_index].append(node)
+
+        for node in self.module.graph.nodes:
+            if node.layer_index > index:
+                index = node.layer_index
+                self.record_layer_completion(index)
+            
             self.env[node] = self.run_node(node)
 
             if node.op == 'output':
                 output_val = self.env[node]
                 return output_val
+            
+
+
+def compute_max_parallel_width(fx_module: torch.fx.GraphModule) -> int:
+    graph = fx_module.graph
+    node_to_users = defaultdict(set)
+    node_to_deps = defaultdict(set)
+
+    # Map nodes to their dependencies and users
+    for node in graph.nodes:
+        for arg in node.all_input_nodes:
+            node_to_users[arg].add(node)
+            node_to_deps[node].add(arg)
+
+    # Topological level tracking
+    in_degree = {node: len(node_to_deps[node]) for node in graph.nodes}
+    level_count = defaultdict(int)
+    queue = deque()
+
+    # Start with nodes with zero dependencies
+    for node in graph.nodes:
+        if in_degree[node] == 0:
+            queue.append((node, 0))
+            level_count[0] += 1
+
+    max_width = 0
+
+    while queue:
+        current_node, level = queue.popleft()
+        max_width = max(max_width, level_count[level])
+
+        for user in node_to_users[current_node]:
+            in_degree[user] -= 1
+            if in_degree[user] == 0:
+                queue.append((user, level + 1))
+                level_count[level + 1] += 1
+
+    return max_width
             
 
 
@@ -88,20 +135,41 @@ def capturer(inputs, model, copy_outputs: bool = False):
     # print(fx_module.graph, file=output_file)
     fx_module.cuda()
     model_class_name = model.__class__.__name__
-    OperatorLauncher.recompile(model_class_name, fx_module, inputs)
+    
+    max_width = compute_max_parallel_width(fx_module)
+    print(max_width)
+    priority_streams.create_priority_streams(max_width)
+    Priority_range = priority_streams.get_Priorit_range()
+    stream_ptrs = priority_streams.get_all_stream_ptrs()
+    all_streams = [torch.cuda.ExternalStream(ptr) for ptr in stream_ptrs]
+    all_streams.append(Stream())
+    sync_stream = all_streams[-1]
+    print(len(all_streams))
+    graph = fx_module.graph
 
-    all_streams, all_events = StreamAllocator.assign_stream(fx_module.graph)
+    for node in graph.nodes:
+        setattr(node, 'stream', None)
+        setattr(node, 'event', None)
+        setattr(node, 'layer_event', None)
+        setattr(node, 'layer_index', None)
+        setattr(node, 'event_to_wait', None)
 
-    all_events = [torch.cuda.Event() for _ in range(len(all_streams))]
+    all_events = []
+    for node in graph.nodes:
+        node.event = Event()
+        all_events.append(node.event)
+    
+    OperatorLauncher.recompile(model_class_name, fx_module, inputs, all_streams, Priority_range)
+    
     first_stream = all_streams[0]
     first_event = all_events[0]
-    interpreter = Scheduler(fx_module)
+    interpreter = Scheduler(fx_module, sync_stream)
 
     # with torch.autocast(device_type='cuda', dtype=torch.float16):
 
-    with torch.no_grad():
-        for i in range(3):
-            interpreter.run(*inputs)
+    # with torch.no_grad():
+    #     for i in range(3):
+    #         interpreter.run(*inputs)
     with torch.no_grad():
         # capture
         g = torch.cuda.CUDAGraph()
@@ -118,7 +186,7 @@ def capturer(inputs, model, copy_outputs: bool = False):
             torch.cuda.set_stream(first_stream)
             for i, event in enumerate(all_events):
                 if i > 0:
-                    event.record(all_streams[i])
+                    event.record(all_streams[i % len(all_streams)])
             for i, event in enumerate(all_events):
                 if i > 0:
                     first_stream.wait_event(event)

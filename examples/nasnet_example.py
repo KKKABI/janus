@@ -1,9 +1,12 @@
+import os
+import sys
+sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import torch
 from Opara import GraphCapturer
 from googlenet_example import run_torch_model, run_sequence_graph, run_parallel_graph
 
 
-if __name__ == '__main__':
+if __name__ == '__main__': 
     warm_ups = 100
     iterations = 300
 
