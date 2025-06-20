@@ -1,8 +1,10 @@
+import os
+import sys
+sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import torch
 from Opara import GraphCapturer
-from googlenet_example import run_torch_model, run_sequence_graph, run_parallel_graph, run_torch_trt_model
+from googlenet_example import run_torch_model, run_sequence_graph, run_parallel_graph
 from NCF import DeepFM
-
 
 if __name__ == '__main__':
     warm_ups = 100
@@ -23,7 +25,7 @@ if __name__ == '__main__':
     model = model.to(device="cuda:0").eval()
     y = run_torch_model(model, inputs, iterations, warm_ups)
     run_sequence_graph(model, inputs, iterations, warm_ups, 0, 300)
-    run_torch_trt_model(model, inputs, iterations, warm_ups)
+    # run_torch_trt_model(model, inputs, iterations, warm_ups)
     Opara = GraphCapturer.capturer(inputs, model)
     output = run_parallel_graph(Opara, inputs, iterations, warm_ups, 0, 300)
     res = output[0]

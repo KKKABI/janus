@@ -78,18 +78,24 @@ def launch(nodes, result, in_degree, sharedMemPerBlock, regsPerBlock, maxThreads
             flag = not flag
             q = memory_queue if (flag and memory_queue) else compute_queue if compute_queue else memory_queue
             node_name = pop_from_queue(q)
+            # print(node_name)
             node = nodes[node_name]
-            node.layer_event = layer_event
+            node.layer_event = layer_event           
             node.layer_index = layer_index
 
             # 分配流（越早分配流优先级越高）
             stream = all_streams[len(current_stage_nodes) % len(all_streams)]
             node.stream = stream
+            if last_stage_nodes:
+                node.event_to_wait = nodes[last_stage_nodes[0]].layer_event
 
-            # 显式同步：等待上个阶段所有节点的 event
-            for i, prev_node_name in enumerate(last_stage_nodes):
-                if i == 0:
-                    node.event_to_wait == nodes[prev_node_name].layer_event
+
+            # # 显式同步：等待上个阶段所有节点
+            # for i, prev_node_name in enumerate(last_stage_nodes):
+            #     if i == 0:
+            #         print(last_stage_nodes)
+            #         node.event_to_wait == nodes[prev_node_name].layer_event
+            #         # print(node.event_to_wait)
 
             current_stage_nodes.append(node_name)
             result.append(node_name)
@@ -102,7 +108,7 @@ def launch(nodes, result, in_degree, sharedMemPerBlock, regsPerBlock, maxThreads
                 if in_degree[user.name] == 0:
                     next_ready.append(user.name)
 
-        enqueue_ready_nodes(next_ready)
+        enqueue_ready_nodes(next_ready)       
         last_stage_nodes = current_stage_nodes
         layer_index += 1
 
@@ -210,19 +216,19 @@ def recompile(model_class_name, graph_module, inputs, all_streams, Priority_rang
         ModelProfiler.profile(graph_module, inputs, path)
     node2kernels, sharedMemPerBlock, regsPerBlock, maxThreadsPerBlock = get_resource_from_json(path)
 
-    with open('node2kernels.txt', 'w') as f:
-        sys.stdout = f
-        count = 0
-        num = 0
-        for item in node2kernels:
-            if len(item) > 1:
-               count = count + 1
-            if len(item) > num:
-                num = len(item)
-            print(item)
-        print("num = ", num)
-        print("count = ", count)
-    sys.stdout = sys.__stdout__
+    # with open('node2kernels.txt', 'w') as f:
+    #     sys.stdout = f
+    #     count = 0
+    #     num = 0
+    #     for item in node2kernels:
+    #         if len(item) > 1:
+    #            count = count + 1
+    #         if len(item) > num:
+    #             num = len(item)
+    #         print(item)
+    #     print("num = ", num)
+    #     print("count = ", count)
+    # sys.stdout = sys.__stdout__
 
     for i, node in enumerate(graph_module.graph.nodes):
         if not hasattr(node, 'info'):
@@ -242,11 +248,11 @@ def recompile(model_class_name, graph_module, inputs, all_streams, Priority_rang
 
     
 
-    with open('output.txt', 'w') as f:
-        sys.stdout = f
-        for node in graph_module.graph.nodes:
-            if node.info:  
-                names = [kernel["name"] for kernel in node.info]
-                print(';'.join(names))  
-        sys.stdout = sys.__stdout__
+    # with open('output.txt', 'w') as f:
+    #     sys.stdout = f
+    #     for node in graph_module.graph.nodes:
+    #         if node.info:  
+    #             names = [kernel["name"] for kernel in node.info]
+    #             print(';'.join(names))  
+    #     sys.stdout = sys.__stdout__
     

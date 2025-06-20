@@ -36,7 +36,7 @@ class Scheduler(Interpreter):
         # for event in n.event_to_wait:
         #     # print(n.name, n.stream)
         #     n.stream.wait_event(event)
-        if n.event_to_wait :
+        if n.event_to_wait != None:            
             n.stream.wait_event(n.event_to_wait)
         torch.cuda.set_stream(stream=n.stream)
 
@@ -56,12 +56,12 @@ class Scheduler(Interpreter):
         #             is_record = True
         return self.env[n]
     
-    def record_layer_completion(self,index):
+    def record_layer_completion(self, index):
            
-            for node in self.layer_nodes[index]:
+            for node in self.layer_nodes[index]:                
                 self.sync_stream.wait_event(node.event)
          
-            node.layer_event.record(self.sync_stream)
+            self.layer_nodes[index][0].layer_event.record(self.sync_stream)
     
     def run(self, *args):
        
@@ -72,13 +72,17 @@ class Scheduler(Interpreter):
         for node in self.module.graph.nodes:
             if hasattr(node, 'layer_index'):
                 self.layer_nodes[node.layer_index].append(node)
+       
 
-        for node in self.module.graph.nodes:
+        for node in self.module.graph.nodes: 
+            # print(node.layer_index)           
             if node.layer_index > index:
                 index = node.layer_index
                 self.record_layer_completion(index)
             
+            
             self.env[node] = self.run_node(node)
+            # print(node.event_to_wait)
 
             if node.op == 'output':
                 output_val = self.env[node]
@@ -142,8 +146,8 @@ def capturer(inputs, model, copy_outputs: bool = False):
     Priority_range = priority_streams.get_Priorit_range()
     stream_ptrs = priority_streams.get_all_stream_ptrs()
     all_streams = [torch.cuda.ExternalStream(ptr) for ptr in stream_ptrs]
-    all_streams.append(Stream())
-    sync_stream = all_streams[-1]
+    # all_streams.append(Stream())
+    sync_stream = all_streams[0]
     print(len(all_streams))
     graph = fx_module.graph
 
@@ -154,12 +158,17 @@ def capturer(inputs, model, copy_outputs: bool = False):
         setattr(node, 'layer_index', None)
         setattr(node, 'event_to_wait', None)
 
-    all_events = []
+    # all_events = []
     for node in graph.nodes:
         node.event = Event()
-        all_events.append(node.event)
+        # all_events.append(node.event)
+
+    all_events = [torch.cuda.Event() for _ in range(len(all_streams))]
     
     OperatorLauncher.recompile(model_class_name, fx_module, inputs, all_streams, Priority_range)
+
+    # for node in fx_module.graph.nodes:
+    #     print(node.layer_index)
     
     first_stream = all_streams[0]
     first_event = all_events[0]
@@ -186,7 +195,7 @@ def capturer(inputs, model, copy_outputs: bool = False):
             torch.cuda.set_stream(first_stream)
             for i, event in enumerate(all_events):
                 if i > 0:
-                    event.record(all_streams[i % len(all_streams)])
+                    event.record(all_streams[i])
             for i, event in enumerate(all_events):
                 if i > 0:
                     first_stream.wait_event(event)

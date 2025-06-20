@@ -237,6 +237,8 @@ if __name__ == '__main__':
     print("\n🔍 Verification Results:")
     print("PyTorch vs Sequential Graph:", torch.allclose(y, seq_output, rtol=1e-05, atol=1e-05, equal_nan=False))
     print("PyTorch vs Opara:", torch.allclose(y, res, rtol=1e-05, atol=1e-05, equal_nan=False))
+
+  
     
     # Detailed difference analysis
     if not torch.allclose(y, res, rtol=1e-05, atol=1e-05, equal_nan=False):
