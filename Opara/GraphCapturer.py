@@ -14,10 +14,7 @@ output_file = open(output_file_path, "w")
 
 class Scheduler(Interpreter):
 
-    def __init__(self, module , sync_stream):
-        super().__init__(module)
-        self.layer_nodes = defaultdict(list)
-        self.sync_stream = sync_stream
+    
 
     def run_node(self, n):
         """
@@ -36,8 +33,10 @@ class Scheduler(Interpreter):
         # for event in n.event_to_wait:
         #     # print(n.name, n.stream)
         #     n.stream.wait_event(event)
-        if n.event_to_wait != None:            
-            n.stream.wait_event(n.event_to_wait)
+        for event in n.event_to_wait:
+            # print(n.name, n.stream)
+            n.stream.wait_event(event)
+       
         torch.cuda.set_stream(stream=n.stream)
 
         args, kwargs = self.fetch_args_kwargs_from_env(n)
@@ -56,30 +55,16 @@ class Scheduler(Interpreter):
         #             is_record = True
         return self.env[n]
     
-    def record_layer_completion(self, index):
-           
-            for node in self.layer_nodes[index]:                
-                self.sync_stream.wait_event(node.event)
-         
-            self.layer_nodes[index][0].layer_event.record(self.sync_stream)
+  
     
     def run(self, *args):
        
         self.env = {}
-        self.args_iter = iter(args)
-        index = -1
-        
-        for node in self.module.graph.nodes:
-            if hasattr(node, 'layer_index'):
-                self.layer_nodes[node.layer_index].append(node)
+        self.args_iter = iter(args)   
+      
        
 
-        for node in self.module.graph.nodes: 
-            # print(node.layer_index)           
-            if node.layer_index > index:
-                index = node.layer_index
-                self.record_layer_completion(index)
-            
+        for node in self.module.graph.nodes:        
             
             self.env[node] = self.run_node(node)
             # print(node.event_to_wait)
@@ -154,9 +139,8 @@ def capturer(inputs, model, copy_outputs: bool = False):
     for node in graph.nodes:
         setattr(node, 'stream', None)
         setattr(node, 'event', None)
-        setattr(node, 'layer_event', None)
-        setattr(node, 'layer_index', None)
-        setattr(node, 'event_to_wait', None)
+       
+        setattr(node, 'event_to_wait', [])
 
     # all_events = []
     for node in graph.nodes:
@@ -172,7 +156,7 @@ def capturer(inputs, model, copy_outputs: bool = False):
     
     first_stream = all_streams[0]
     first_event = all_events[0]
-    interpreter = Scheduler(fx_module, sync_stream)
+    interpreter = Scheduler(fx_module)
 
     # with torch.autocast(device_type='cuda', dtype=torch.float16):
 

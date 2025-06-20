@@ -52,7 +52,7 @@ def launch(nodes, result, in_degree, sharedMemPerBlock, regsPerBlock, maxThreads
     memory_queue = deque()
     compute_queue = deque()
     last_stage_nodes = []
-    layer_index = 0
+
 
     # 当前轮 ready 节点（每轮使用新的容器记录 ready 节点）
     ready_nodes = [name for name, deg in in_degree.items() if deg == 0]
@@ -71,7 +71,7 @@ def launch(nodes, result, in_degree, sharedMemPerBlock, regsPerBlock, maxThreads
     flag = True
     while memory_queue or compute_queue:
         current_stage_nodes = []
-        layer_event = Event()
+      
         current_ready_set = set(memory_queue) | set(compute_queue)
 
         while memory_queue or compute_queue:
@@ -80,22 +80,20 @@ def launch(nodes, result, in_degree, sharedMemPerBlock, regsPerBlock, maxThreads
             node_name = pop_from_queue(q)
             # print(node_name)
             node = nodes[node_name]
-            node.layer_event = layer_event           
-            node.layer_index = layer_index
+          
 
             # 分配流（越早分配流优先级越高）
             stream = all_streams[len(current_stage_nodes) % len(all_streams)]
             node.stream = stream
+           
+
+
+            # 显式同步：等待上个阶段所有节点
             if last_stage_nodes:
-                node.event_to_wait = nodes[last_stage_nodes[0]].layer_event
-
-
-            # # 显式同步：等待上个阶段所有节点
-            # for i, prev_node_name in enumerate(last_stage_nodes):
-            #     if i == 0:
-            #         print(last_stage_nodes)
-            #         node.event_to_wait == nodes[prev_node_name].layer_event
-            #         # print(node.event_to_wait)
+                for i, prev_node_name in enumerate(last_stage_nodes):
+                    prenode = nodes[prev_node_name]
+                    node.event_to_wait.append(prenode.event)
+                        
 
             current_stage_nodes.append(node_name)
             result.append(node_name)
@@ -110,8 +108,7 @@ def launch(nodes, result, in_degree, sharedMemPerBlock, regsPerBlock, maxThreads
 
         enqueue_ready_nodes(next_ready)       
         last_stage_nodes = current_stage_nodes
-        layer_index += 1
-
+       
     return result
 
 import json
@@ -248,11 +245,11 @@ def recompile(model_class_name, graph_module, inputs, all_streams, Priority_rang
 
     
 
-    # with open('output.txt', 'w') as f:
-    #     sys.stdout = f
-    #     for node in graph_module.graph.nodes:
-    #         if node.info:  
-    #             names = [kernel["name"] for kernel in node.info]
-    #             print(';'.join(names))  
-    #     sys.stdout = sys.__stdout__
+    with open('output.txt', 'w') as f:
+        sys.stdout = f
+        for node in graph_module.graph.nodes:
+            if node.info:  
+                names = [kernel["name"] for kernel in node.info]
+                print(';'.join(names))  
+        sys.stdout = sys.__stdout__
     
