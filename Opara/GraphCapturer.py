@@ -132,7 +132,7 @@ def capturer(inputs, model, copy_outputs: bool = False):
     stream_ptrs = priority_streams.get_all_stream_ptrs()
     all_streams = [torch.cuda.ExternalStream(ptr) for ptr in stream_ptrs]
     # all_streams.append(Stream())
-    sync_stream = all_streams[0]
+    # sync_stream = all_streams[0]
     print(len(all_streams))
     graph = fx_module.graph
 

@@ -92,7 +92,8 @@ def launch(nodes, result, in_degree, sharedMemPerBlock, regsPerBlock, maxThreads
             if last_stage_nodes:
                 for i, prev_node_name in enumerate(last_stage_nodes):
                     prenode = nodes[prev_node_name]
-                    node.event_to_wait.append(prenode.event)
+                    if prenode.stream != node.stream:
+                        node.event_to_wait.append(prenode.event)
                         
 
             current_stage_nodes.append(node_name)
