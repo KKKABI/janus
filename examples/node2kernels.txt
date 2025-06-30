@@ -1,199 +1,199 @@
-<torch.cuda.Event 0x431163e0>
-<torch.cuda.Event 0x45e9ef40>
-<torch.cuda.Event 0x45b4bd60>
-<torch.cuda.Event 0x45ea9100>
-<torch.cuda.Event 0x45f0fc20>
-<torch.cuda.Event 0x45f62de0>
-<torch.cuda.Event 0x45f7e4e0>
-<torch.cuda.Event 0x45f762c0>
-<torch.cuda.Event 0x45f891c0>
-<torch.cuda.Event 0x45ef6310>
-<torch.cuda.Event 0x45fc2c10>
-<torch.cuda.Event 0x44c40670>
-<torch.cuda.Event 0x4368b030>
-<torch.cuda.Event 0x4368b030>
-<torch.cuda.Event 0x4368b030>
-<torch.cuda.Event 0x4368b030>
-<torch.cuda.Event 0x44b00be0>
-<torch.cuda.Event 0x44b00be0>
-<torch.cuda.Event 0x44b00be0>
-<torch.cuda.Event 0x44b00be0>
-<torch.cuda.Event 0x44b02ee0>
-<torch.cuda.Event 0x44b02ee0>
-<torch.cuda.Event 0x44b02ee0>
-<torch.cuda.Event 0x44b02ee0>
-<torch.cuda.Event 0x1018f6360>
-<torch.cuda.Event 0x1018f6360>
-<torch.cuda.Event 0x1018f6360>
-<torch.cuda.Event 0x101aa2110>
-<torch.cuda.Event 0x101aa2110>
-<torch.cuda.Event 0x101a1d370>
-<torch.cuda.Event 0x101a1d370>
-<torch.cuda.Event 0x1018f4ac0>
-<torch.cuda.Event 0x101bdef20>
-<torch.cuda.Event 0x101bdef20>
-<torch.cuda.Event 0x101bdef20>
-<torch.cuda.Event 0x101bdef20>
-<torch.cuda.Event 0x101d7f560>
-<torch.cuda.Event 0x101d7f560>
-<torch.cuda.Event 0x101d7f560>
-<torch.cuda.Event 0x101d7f560>
-<torch.cuda.Event 0x101c8c3c0>
-<torch.cuda.Event 0x101c8c3c0>
-<torch.cuda.Event 0x101c8c3c0>
-<torch.cuda.Event 0x101c8c3c0>
-<torch.cuda.Event 0x101c6e050>
-<torch.cuda.Event 0x101c6e050>
-<torch.cuda.Event 0x101c6e050>
-<torch.cuda.Event 0x101cbebc0>
-<torch.cuda.Event 0x101cbebc0>
-<torch.cuda.Event 0x1019002e0>
-<torch.cuda.Event 0x1019002e0>
-<torch.cuda.Event 0x101901700>
-<torch.cuda.Event 0x101903980>
-<torch.cuda.Event 0x101904fa0>
-<torch.cuda.Event 0x101904fa0>
-<torch.cuda.Event 0x101904fa0>
-<torch.cuda.Event 0x101904fa0>
-<torch.cuda.Event 0x101bd6730>
-<torch.cuda.Event 0x101bd6730>
-<torch.cuda.Event 0x101bd6730>
-<torch.cuda.Event 0x101bd6730>
-<torch.cuda.Event 0x101bda860>
-<torch.cuda.Event 0x101bda860>
-<torch.cuda.Event 0x101bda860>
-<torch.cuda.Event 0x101bda860>
-<torch.cuda.Event 0x10178a180>
-<torch.cuda.Event 0x10178a180>
-<torch.cuda.Event 0x10178a180>
-<torch.cuda.Event 0x10178dab0>
-<torch.cuda.Event 0x10178dab0>
-<torch.cuda.Event 0x1017907f0>
-<torch.cuda.Event 0x1017907f0>
-<torch.cuda.Event 0x101791c10>
-<torch.cuda.Event 0x101793e90>
-<torch.cuda.Event 0x101793e90>
-<torch.cuda.Event 0x101793e90>
-<torch.cuda.Event 0x101793e90>
-<torch.cuda.Event 0x101b16fb0>
-<torch.cuda.Event 0x101b16fb0>
-<torch.cuda.Event 0x101b16fb0>
-<torch.cuda.Event 0x101b16fb0>
-<torch.cuda.Event 0x101b1afd0>
-<torch.cuda.Event 0x101b1afd0>
-<torch.cuda.Event 0x101b1afd0>
-<torch.cuda.Event 0x101b1afd0>
-<torch.cuda.Event 0x101b1efd0>
-<torch.cuda.Event 0x101b1efd0>
-<torch.cuda.Event 0x101b1efd0>
-<torch.cuda.Event 0x101731400>
-<torch.cuda.Event 0x101731400>
-<torch.cuda.Event 0x101735560>
-<torch.cuda.Event 0x101735560>
-<torch.cuda.Event 0x101736980>
-<torch.cuda.Event 0x101738c00>
-<torch.cuda.Event 0x101738c00>
-<torch.cuda.Event 0x101738c00>
-<torch.cuda.Event 0x101738c00>
-<torch.cuda.Event 0x101ebcab0>
-<torch.cuda.Event 0x101ebcab0>
-<torch.cuda.Event 0x101ebcab0>
-<torch.cuda.Event 0x101ebcab0>
-<torch.cuda.Event 0x101ec0f80>
-<torch.cuda.Event 0x101ec0f80>
-<torch.cuda.Event 0x101ec0f80>
-<torch.cuda.Event 0x101ec0f80>
-<torch.cuda.Event 0x101ec5180>
-<torch.cuda.Event 0x101ec5180>
-<torch.cuda.Event 0x101ec5180>
-<torch.cuda.Event 0x101ec89c0>
-<torch.cuda.Event 0x101ec89c0>
-<torch.cuda.Event 0x101eccc50>
-<torch.cuda.Event 0x101eccc50>
-<torch.cuda.Event 0x101ece070>
-<torch.cuda.Event 0x101af9a50>
-<torch.cuda.Event 0x101af9a50>
-<torch.cuda.Event 0x101af9a50>
-<torch.cuda.Event 0x101af9a50>
-<torch.cuda.Event 0x101afdf50>
-<torch.cuda.Event 0x101afdf50>
-<torch.cuda.Event 0x101afdf50>
-<torch.cuda.Event 0x101afdf50>
-<torch.cuda.Event 0x101b023f0>
-<torch.cuda.Event 0x101b023f0>
-<torch.cuda.Event 0x101b023f0>
-<torch.cuda.Event 0x101b023f0>
-<torch.cuda.Event 0x101b065f0>
-<torch.cuda.Event 0x101b065f0>
-<torch.cuda.Event 0x101b065f0>
-<torch.cuda.Event 0x101b09f80>
-<torch.cuda.Event 0x101b09f80>
-<torch.cuda.Event 0x101b0d990>
-<torch.cuda.Event 0x101b0d990>
-<torch.cuda.Event 0x101b0edb0>
-<torch.cuda.Event 0x101b11060>
-<torch.cuda.Event 0x101b11060>
-<torch.cuda.Event 0x101b11060>
-<torch.cuda.Event 0x101b11060>
-<torch.cuda.Event 0x10173f9f0>
-<torch.cuda.Event 0x10173f9f0>
-<torch.cuda.Event 0x10173f9f0>
-<torch.cuda.Event 0x10173f9f0>
-<torch.cuda.Event 0x101744040>
-<torch.cuda.Event 0x101744040>
-<torch.cuda.Event 0x101744040>
-<torch.cuda.Event 0x101744040>
-<torch.cuda.Event 0x101748140>
-<torch.cuda.Event 0x101748140>
-<torch.cuda.Event 0x101748140>
-<torch.cuda.Event 0x10174bad0>
-<torch.cuda.Event 0x10174bad0>
-<torch.cuda.Event 0x10174e950>
-<torch.cuda.Event 0x10174e950>
-<torch.cuda.Event 0x10174fd70>
-<torch.cuda.Event 0x101751ff0>
-<torch.cuda.Event 0x101752f60>
-<torch.cuda.Event 0x101752f60>
-<torch.cuda.Event 0x101752f60>
-<torch.cuda.Event 0x101752f60>
-<torch.cuda.Event 0x101757060>
-<torch.cuda.Event 0x101757060>
-<torch.cuda.Event 0x101757060>
-<torch.cuda.Event 0x101757060>
-<torch.cuda.Event 0x10175b4a0>
-<torch.cuda.Event 0x10175b4a0>
-<torch.cuda.Event 0x10175b4a0>
-<torch.cuda.Event 0x10175b4a0>
-<torch.cuda.Event 0x101cc3640>
-<torch.cuda.Event 0x101cc3640>
-<torch.cuda.Event 0x101cc3640>
-<torch.cuda.Event 0x101cc6f00>
-<torch.cuda.Event 0x101cc6f00>
-<torch.cuda.Event 0x10172e670>
-<torch.cuda.Event 0x10172e670>
-<torch.cuda.Event 0x101ccd890>
-<torch.cuda.Event 0x101ccfb10>
-<torch.cuda.Event 0x101ccfb10>
-<torch.cuda.Event 0x101ccfb10>
-<torch.cuda.Event 0x101ccfb10>
-<torch.cuda.Event 0x101cd3d60>
-<torch.cuda.Event 0x101cd3d60>
-<torch.cuda.Event 0x101cd3d60>
-<torch.cuda.Event 0x101cd3d60>
-<torch.cuda.Event 0x101cd8160>
-<torch.cuda.Event 0x101cd8160>
-<torch.cuda.Event 0x101cd8160>
-<torch.cuda.Event 0x101cd8160>
-<torch.cuda.Event 0x101cdc1c0>
-<torch.cuda.Event 0x101cdc1c0>
-<torch.cuda.Event 0x101cdc1c0>
-<torch.cuda.Event 0x101cdfa80>
-<torch.cuda.Event 0x101cdfa80>
-<torch.cuda.Event 0x101ce4690>
-<torch.cuda.Event 0x101ce4690>
-<torch.cuda.Event 0x101ce5ab0>
-<torch.cuda.Event 0x101ce7d30>
-<torch.cuda.Event 0x101ce9290>
-<torch.cuda.Event 0x101ce97a0>
-<torch.cuda.Event 0x101ce9be0>
-<torch.cuda.Event 0x47063450>
+True
+True
+True
+True
+True
+True
+True
+True
+True
+True
+True
+True
+False
+False
+False
+True
+False
+False
+False
+True
+False
+False
+False
+True
+False
+False
+True
+False
+True
+False
+True
+True
+False
+False
+False
+True
+False
+False
+False
+True
+False
+False
+False
+True
+False
+False
+True
+False
+True
+False
+True
+True
+True
+False
+False
+False
+True
+False
+False
+False
+True
+False
+False
+False
+True
+False
+False
+True
+False
+True
+False
+True
+True
+False
+False
+False
+True
+False
+False
+False
+True
+False
+False
+False
+True
+False
+False
+True
+False
+True
+False
+True
+True
+False
+False
+False
+True
+False
+False
+False
+True
+False
+False
+False
+True
+False
+False
+True
+False
+True
+False
+True
+True
+False
+False
+False
+True
+False
+False
+False
+True
+False
+False
+False
+True
+False
+False
+True
+False
+True
+False
+True
+True
+False
+False
+False
+True
+False
+False
+False
+True
+False
+False
+False
+True
+False
+False
+True
+False
+True
+False
+True
+True
+True
+False
+False
+False
+True
+False
+False
+False
+True
+False
+False
+False
+True
+False
+False
+True
+False
+True
+False
+True
+True
+False
+False
+False
+True
+False
+False
+False
+True
+False
+False
+False
+True
+False
+False
+True
+False
+True
+False
+True
+True
+True
+True
+True
+True
+False

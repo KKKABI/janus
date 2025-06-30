@@ -8,6 +8,7 @@ from collections import defaultdict,deque
 from torch.cuda.streams import Stream, Event
 from Opara import priority_streams
 import os
+import sys
 path = os.path.abspath(os.path.dirname(__file__))
 output_file_path = path + '/profile_result/output.txt'
 output_file = open(output_file_path, "w")
@@ -33,9 +34,10 @@ class Scheduler(Interpreter):
         # for event in n.event_to_wait:
         #     # print(n.name, n.stream)
         #     n.stream.wait_event(event)
-        for event in n.event_to_wait:
+        # for event in n.event_to_wait:
             # print(n.name, n.stream)
-            n.stream.wait_event(event)
+        if n.event_wait:
+            n.stream.wait_event(n.event_wait)
        
         torch.cuda.set_stream(stream=n.stream)
 
@@ -44,8 +46,9 @@ class Scheduler(Interpreter):
         assert isinstance(kwargs, dict)
         
         self.env[n] = getattr(self, n.op)(n.target, args, kwargs)
-        
-        n.event.record(n.stream)
+
+        if n.need_record == True:        
+            n.event.record(n.stream)
 
         # is_record = False
         # for user in n.users:
@@ -67,8 +70,7 @@ class Scheduler(Interpreter):
         for node in self.module.graph.nodes:        
             
             self.env[node] = self.run_node(node)
-            # print(node.event_to_wait)
-
+            
             if node.op == 'output':
                 output_val = self.env[node]
                 return output_val
@@ -138,9 +140,10 @@ def capturer(inputs, model, copy_outputs: bool = False):
 
     for node in graph.nodes:
         setattr(node, 'stream', None)
-        setattr(node, 'event', None)
-       
+        setattr(node, 'event', None)       
         setattr(node, 'event_to_wait', [])
+        setattr(node, 'need_record', False)
+        setattr(node, 'event_wait', None)
 
     # all_events = []
     for node in graph.nodes:
@@ -160,9 +163,9 @@ def capturer(inputs, model, copy_outputs: bool = False):
 
     # with torch.autocast(device_type='cuda', dtype=torch.float16):
 
-    # with torch.no_grad():
-    #     for i in range(3):
-    #         interpreter.run(*inputs)
+    with torch.no_grad():
+        for i in range(3):
+            interpreter.run(*inputs)
     with torch.no_grad():
         # capture
         g = torch.cuda.CUDAGraph()
