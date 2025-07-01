@@ -30,14 +30,10 @@ class Scheduler(Interpreter):
         Returns:
             Any: The result of executing ``n``
         """
-        # print(n)
-        # for event in n.event_to_wait:
-        #     # print(n.name, n.stream)
-        #     n.stream.wait_event(event)
-        # for event in n.event_to_wait:
+        
+        for event in n.event_to_wait:
             # print(n.name, n.stream)
-        if n.event_wait:
-            n.stream.wait_event(n.event_wait)
+            n.stream.wait_event(event)
        
         torch.cuda.set_stream(stream=n.stream)
 
@@ -47,8 +43,9 @@ class Scheduler(Interpreter):
         
         self.env[n] = getattr(self, n.op)(n.target, args, kwargs)
 
-        if n.need_record == True:        
-            n.event.record(n.stream)
+        # if n.need_record == True:        
+        #     n.event.record(n.stream)
+        n.event.record(n.stream)
 
         # is_record = False
         # for user in n.users:

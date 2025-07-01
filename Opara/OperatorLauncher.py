@@ -113,49 +113,49 @@ def launch(nodes,  in_degree, sharedMemPerBlock, regsPerBlock, maxThreadsPerBloc
        
     return result
 
-def launch_2(nodes,  in_degree): 
+# def launch_2(nodes,  in_degree): 
 
-    last_stage_nodes = []
-    queue = deque()
-    ready_nodes = [name for name, deg in in_degree.items() if deg == 0]
+#     last_stage_nodes = []
+#     queue = deque()
+#     ready_nodes = [name for name, deg in in_degree.items() if deg == 0]
 
-    def enqueue_ready_nodes(ready_nodes):
-        queue.clear()        
-        for name in ready_nodes:                    
-            queue.append(name)
+#     def enqueue_ready_nodes(ready_nodes):
+#         queue.clear()        
+#         for name in ready_nodes:                    
+#             queue.append(name)
            
-    enqueue_ready_nodes(ready_nodes) 
+#     enqueue_ready_nodes(ready_nodes) 
     
-    while queue:
-        current_stage_nodes = []
+#     while queue:
+#         current_stage_nodes = []
       
-        current_ready_set = set(queue)
+#         current_ready_set = set(queue)
 
-        while queue:
-            node_name = queue.pop()
-            node = nodes[node_name]
-            if last_stage_nodes:
-                for i, prev_node_name in enumerate(last_stage_nodes):
-                    if i == 0:
-                        prenode = nodes[prev_node_name]
-                    else:
-                        if nodes[prev_node_name].endtime > prenode.endtime:
-                            prenode = nodes[prev_node_name]
-                node.event_wait = prenode.event
-                prenode.need_record = True                   
+#         while queue:
+#             node_name = queue.pop()
+#             node = nodes[node_name]
+#             if last_stage_nodes:
+#                 for i, prev_node_name in enumerate(last_stage_nodes):
+#                     if i == 0:
+#                         prenode = nodes[prev_node_name]
+#                     else:
+#                         if nodes[prev_node_name].endtime > prenode.endtime:
+#                             prenode = nodes[prev_node_name]
+#                 node.event_wait = prenode.event
+#                 prenode.need_record = True                   
                     
-            current_stage_nodes.append(node_name)
+#             current_stage_nodes.append(node_name)
            
-        # 更新下一阶段
-        next_ready = []
-        for name in current_ready_set:
-            for user in nodes[name].users:
-                in_degree[user.name] -= 1
-                if in_degree[user.name] == 0:
-                    next_ready.append(user.name)
+#         # 更新下一阶段
+#         next_ready = []
+#         for name in current_ready_set:
+#             for user in nodes[name].users:
+#                 in_degree[user.name] -= 1
+#                 if in_degree[user.name] == 0:
+#                     next_ready.append(user.name)
 
-        enqueue_ready_nodes(next_ready)       
-        last_stage_nodes = current_stage_nodes
+#         enqueue_ready_nodes(next_ready)       
+#         last_stage_nodes = current_stage_nodes
        
    
 import json
@@ -212,7 +212,7 @@ def get_resource_from_json(path):
     maxThreadsPerBlock = data['deviceProperties'][0]['maxThreadsPerBlock']
 
 
-    return node2kernels, sharedMemPerBlock, regsPerBlock, maxThreadsPerBlock , step_num
+    return node2kernels, sharedMemPerBlock, regsPerBlock, maxThreadsPerBlock 
 
 
 # def kernel_endtime_from_json(nodes , path ,step):
@@ -231,55 +231,55 @@ def get_resource_from_json(path):
 #         node.endtime = run_node_events[i]["ts"] + run_node_events[i]["dur"]
 
 
-def get_endtime_from_json(path , nodes):
-    with open(path) as f:
-        data = json.load(f)
+# def get_endtime_from_json(path , nodes):
+#     with open(path) as f:
+#         data = json.load(f)
 
-    step_num = 0
-    for event in data["traceEvents"]:
-        if "Opara/ModelProfiler.py(27): run" in event["name"] and "run_node" not in event["name"]:
-            step_num += 1
+#     step_num = 0
+#     for event in data["traceEvents"]:
+#         if "Opara/ModelProfiler.py(27): run" in event["name"] and "run_node" not in event["name"]:
+#             step_num += 1
     
-    run_node_events = []
-    kernel_launch_events = []
-    kernel_events = []
-    for event in data["traceEvents"]:
-        if "run_node" in event["name"]:
-            run_node_events.append(event)
+#     run_node_events = []
+#     kernel_launch_events = []
+#     kernel_events = []
+#     for event in data["traceEvents"]:
+#         if "run_node" in event["name"]:
+#             run_node_events.append(event)
 
-        if event["name"] == "cudaLaunchKernel":
-            kernel_launch_events.append(event)
+#         if event["name"] == "cudaLaunchKernel":
+#             kernel_launch_events.append(event)
 
-        if event.get("cat", "None") == "kernel":
-            kernel_events.append(event)
-
-
-    # 计算获取一个step中的run_node事件、kernel_launch事件、kernel事件
-    one_step_range_of_node = len(run_node_events) // step_num
-    one_step_range_of_kernel_launch = len(kernel_launch_events) // step_num
-    one_step_range_of_kernel = len(kernel_events) // step_num
-    start = step_num - 1
-    end = step_num
-    run_node_events = run_node_events[start*one_step_range_of_node:end*one_step_range_of_node]
-    kernel_launch_events = kernel_launch_events[start*one_step_range_of_kernel_launch:end*one_step_range_of_kernel_launch]
-    kernel_events = kernel_events[start*one_step_range_of_kernel:end*one_step_range_of_kernel]
+#         if event.get("cat", "None") == "kernel":
+#             kernel_events.append(event)
 
 
-    # 根据时间轴范围获取由node事件触发的kernel_launch事件
-    node2kernels = []
-    kernel_num = 0
-    for i, node_event in enumerate(run_node_events):
-        node2kernels.append([])
-        for j, kernel_launch_event in enumerate(kernel_launch_events):
-            if node_event["ts"] <= kernel_launch_event["ts"] and node_event["ts"] + node_event["dur"] >= kernel_launch_event["ts"]:
-                node2kernels[i].append(kernel_events[j])
-                kernel_num += 1
+#     # 计算获取一个step中的run_node事件、kernel_launch事件、kernel事件
+#     one_step_range_of_node = len(run_node_events) // step_num
+#     one_step_range_of_kernel_launch = len(kernel_launch_events) // step_num
+#     one_step_range_of_kernel = len(kernel_events) // step_num
+#     start = step_num - 1
+#     end = step_num
+#     run_node_events = run_node_events[start*one_step_range_of_node:end*one_step_range_of_node]
+#     kernel_launch_events = kernel_launch_events[start*one_step_range_of_kernel_launch:end*one_step_range_of_kernel_launch]
+#     kernel_events = kernel_events[start*one_step_range_of_kernel:end*one_step_range_of_kernel]
+
+
+#     # 根据时间轴范围获取由node事件触发的kernel_launch事件
+#     node2kernels = []
+#     kernel_num = 0
+#     for i, node_event in enumerate(run_node_events):
+#         node2kernels.append([])
+#         for j, kernel_launch_event in enumerate(kernel_launch_events):
+#             if node_event["ts"] <= kernel_launch_event["ts"] and node_event["ts"] + node_event["dur"] >= kernel_launch_event["ts"]:
+#                 node2kernels[i].append(kernel_events[j])
+#                 kernel_num += 1
     
-    for i , node in enumerate(nodes):
-        if node2kernels[i]:
-            for kernel in node2kernels[i]:
-                if kernel["ts"] + kernel["dur"] > node.endtime:
-                    node.endtime = kernel["ts"] + kernel["dur"]
+#     for i , node in enumerate(nodes):
+#         if node2kernels[i]:
+#             for kernel in node2kernels[i]:
+#                 if kernel["ts"] + kernel["dur"] > node.endtime:
+#                     node.endtime = kernel["ts"] + kernel["dur"]
 
          
 def get_topo(fx_nodes):
@@ -322,26 +322,26 @@ def recompile(model_class_name, graph_module, inputs, all_streams, Priority_rang
     path = os.path.abspath(os.path.dirname(__file__))    
     for i in inputs:
         model_class_name += "_" + str(i.shape)
-    path += "/profile_result/" + model_class_name + "_parallel" +".pt.trace.json"
+    path += "/profile_result/" + model_class_name + "_parallel_CudaGraph" +".pt.trace.json"
 
     if os.path.exists(path) is False:
-        ModelProfiler.profile_parallel(graph_module, inputs, path)
+        ModelProfiler.profile_parallel_cudagraph(graph_module, inputs, path , all_streams)
 
-    get_endtime_from_json(path , graph_module.graph.nodes)
-    in_degree, torch_nodes = get_topo(graph_module.graph.nodes)
-    launch_2(torch_nodes , in_degree)
+    # get_endtime_from_json(path , graph_module.graph.nodes)
+    # in_degree, torch_nodes = get_topo(graph_module.graph.nodes)
+    # launch_2(torch_nodes , in_degree)
 
     # for node in graph_module.graph.nodes:
     #     print(node.need_record)
 
-    with open('output.txt', 'w') as f:
-        sys.stdout = f
-        for node in graph_module.graph.nodes:
-            if node.info:  
-                names = [kernel["name"] for kernel in node.info]
-                print(';'.join(names))
-                print(node.endtime)  
-        sys.stdout = sys.__stdout__
+    # with open('output.txt', 'w') as f:
+    #     sys.stdout = f
+    #     for node in graph_module.graph.nodes:
+    #         if node.info:  
+    #             names = [kernel["name"] for kernel in node.info]
+    #             print(';'.join(names))
+    #             print(node.endtime)  
+    #     sys.stdout = sys.__stdout__
     
     
 
