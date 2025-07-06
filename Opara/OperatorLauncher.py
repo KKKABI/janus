@@ -4,53 +4,46 @@ from torch.cuda.streams import Stream, Event
 from Opara import ModelProfiler
 import sys
 from collections import deque
+from Opara.Scheduler import Scheduler, OperatorTask, KernelProfile, ResourceModel, VirtualSM
 import os
 path = os.path.abspath(os.path.dirname(__file__))
 output_file_path = path + '/profile_result/output.txt'
 output_file = open(output_file_path, "w")
 
 
-def is_mem_access_intensive(node):
-        memory_intensive_op = ['add', 'cast', 'ceil', 'clip', 'concat', 'exp', 'floor', 'log', 
-                            'gelu', 'neg', 'pow', 'reciprocal', 'relu', 'sigmoid', 'slice', 'relu',
-                            'sqrt', 'sub', 'tanh', 'transpose', 'unsqueeze', 'view', 'avg_pool',
-                            'reshape', 'max_pool', 'adaptive_avg_pool', 'adaptive_max_pool', 'premute',
-                            'flatten', 'dropout', 'batch_norm', 'layer_norm', 'instance_norm', 'contiguous', 'ones', 'to']
-        for op in memory_intensive_op:
-            if op in node.name:
-                # print("memory_intensive_op:", node.name)
-                return True
-        return False
 
-def launch(nodes,  in_degree, sharedMemPerBlock, regsPerBlock, maxThreadsPerBlock, all_streams, Priority_range):  
-    def pop_from_queue(q):
-        ret_node_name = q[0]
 
-        min_metric = 2
-        for node_name in q:
-            if len(nodes[node_name].info) > 0:
-                achieved_occupancy = nodes[node_name].info[0]["args"]["est. achieved occupancy %"]
-                blocksPerSM = nodes[node_name].info[0]["args"]["blocks per SM"]
-                shared_memory = nodes[node_name].info[0]["args"]["shared memory"] / sharedMemPerBlock
-                thread_num = reduce(mul, nodes[node_name].info[0]["args"]["block"]) / maxThreadsPerBlock
-                registers_num = thread_num * nodes[node_name].info[0]["args"]["registers per thread"] / regsPerBlock
-                request = [shared_memory, thread_num, registers_num]
-                # metric = max(shared_memory, max(thread_num, registers_num))
-                # metric = thread_num
-                # metric = achieved_occupancy
-                metric = shared_memory
-                # if metric == min_metric:
-                #     print("same metric:", node_name, ret_node_name)
-                if metric < min_metric:
-                    min_metric = metric
-                    ret_node_name = node_name
-        q.remove(ret_node_name)
+def launch(nodes,  in_degree, sharedMemPerMultiprocessor, regsPerMultiprocessor, maxThreadsPerMultiprocessor, numSms , all_streams, Priority_range):
 
-        return ret_node_name
+    sm_specs = {
+        'shared_mem_total': sharedMemPerMultiprocessor,
+        'register_total': regsPerMultiprocessor,
+        'warp_total': maxThreadsPerMultiprocessor//32
+    }
+    resource_model = ResourceModel(sm_count=numSms, sm_specs=sm_specs)
+    scheduler = Scheduler(resource_model)
+    current_time = 0.0
+
+    
+    # 从 FX node 构建 KernelProfile 列表
+    def kernel_profiles_from_node(node):
+        return [
+            KernelProfile(
+                name=info["name"],
+                duration=info["dur"] / 1000.0,
+                shared_mem=info["args"].get("shared memory", 0),
+                registers=info["args"].get("registers per thread", 0) * 
+                          info["args"]["block"][0] * info["args"]["block"][1] * info["args"]["block"][2],
+                warps=(info["args"]["block"][0] * info["args"]["block"][1] * info["args"]["block"][2]) // 32,
+                blocks=info["args"]["grid"][0] * info["args"]["grid"][1] * info["args"]["grid"][2]
+            )
+            for info in node.info
+        ]
+  
     
      # 初始化队列
-    memory_queue = deque()
-    compute_queue = deque()
+    queue = deque()
+   
     last_stage_nodes = []
     result = []
 
@@ -59,50 +52,45 @@ def launch(nodes,  in_degree, sharedMemPerBlock, regsPerBlock, maxThreadsPerBloc
     ready_nodes = [name for name, deg in in_degree.items() if deg == 0]
     
     def enqueue_ready_nodes(ready_nodes):
-        memory_queue.clear()
-        compute_queue.clear()
+        queue.clear()       
         for name in ready_nodes:
-            if is_mem_access_intensive(nodes[name]):
-                memory_queue.append(name)
-            else:
-                compute_queue.append(name)
+            node = nodes.get(name)
+            kernels = kernel_profiles_from_node(node)            
+            queue.append((name, OperatorTask(node.name, kernels)))
+            
 
     enqueue_ready_nodes(ready_nodes)
 
     flag = True
-    while memory_queue or compute_queue:
+    while queue:
         current_stage_nodes = []
       
-        current_ready_set = set(memory_queue) | set(compute_queue)
+        current_ready_set = set(queue)
 
-        while memory_queue or compute_queue:
-            flag = not flag
-            q = memory_queue if (flag and memory_queue) else compute_queue if compute_queue else memory_queue
-            node_name = pop_from_queue(q)
-            # print(node_name)
-            node = nodes[node_name]
-          
-
-            # 分配流（越早分配流优先级越高）
-            stream = all_streams[len(current_stage_nodes) % len(all_streams)]
-            node.stream = stream
-           
-
-
-            # 显式同步：等待上个阶段所有节点
-            if last_stage_nodes:
-                for i, prev_node_name in enumerate(last_stage_nodes):
-                    prenode = nodes[prev_node_name]
-                    if prenode.stream != node.stream:
-                        node.event_to_wait.append(prenode.event)
-                        
-
-            current_stage_nodes.append(node_name)
-            result.append(node_name)
-
+        while queue:
+            ready_ops = [op for _, op in queue]        
+            scheduled_ops = scheduler.schedule(ready_ops, current_time)       
+            for op in scheduled_ops:
+                node = nodes[op.name]
+                stream = all_streams[len(current_stage_nodes) % len(all_streams)]
+                node.stream = stream
+                if last_stage_nodes:
+                    for i, prev_node_name in enumerate(last_stage_nodes):
+                        prenode = nodes[prev_node_name]
+                        if prenode.stream != node.stream:
+                            node.event_to_wait.append(prenode.event)
+                current_stage_nodes.append(op.name)
+                result.append(op.name)
+            new_queue = deque()
+            scheduled_node_names = set(op.name for op in scheduled_ops)
+            for node_name, op in queue:
+                if node_name not in scheduled_node_names:
+                    new_queue.append((node_name, op))
+            queue = new_queue 
+            current_time = resource_model.run_until_next_launchable()      
         # 更新下一阶段
         next_ready = []
-        for name in current_ready_set:
+        for name , _ in current_ready_set:
             for user in nodes[name].users:
                 in_degree[user.name] -= 1
                 if in_degree[user.name] == 0:
@@ -207,12 +195,13 @@ def get_resource_from_json(path):
                 node2kernels[i].append(kernel_events[j])
                 kernel_num += 1
 
-    sharedMemPerBlock = data['deviceProperties'][0]['sharedMemPerBlock']
-    regsPerBlock = data['deviceProperties'][0]['regsPerBlock']
-    maxThreadsPerBlock = data['deviceProperties'][0]['maxThreadsPerBlock']
+    sharedMemPerMultiprocessor = data['deviceProperties'][0]['sharedMemPerMultiprocessor']
+    regsPerMultiprocessor = data['deviceProperties'][0]['regsPerMultiprocessor']
+    maxThreadsPerMultiprocessor = data['deviceProperties'][0]['maxThreadsPerMultiprocessor']
+    numSms = data['deviceProperties'][0]["numSms"]
 
 
-    return node2kernels, sharedMemPerBlock, regsPerBlock, maxThreadsPerBlock 
+    return node2kernels, sharedMemPerMultiprocessor, regsPerMultiprocessor, maxThreadsPerMultiprocessor , numSms
 
 
 # def kernel_endtime_from_json(nodes , path ,step):
@@ -301,7 +290,7 @@ def recompile(model_class_name, graph_module, inputs, all_streams, Priority_rang
 
     if os.path.exists(path) is False:
         ModelProfiler.profile_serial(graph_module, inputs, path)
-    node2kernels, sharedMemPerBlock, regsPerBlock, maxThreadsPerBlock = get_resource_from_json(path)
+    node2kernels, sharedMemPerMultiprocessor, regsPerMultiprocessor, maxThreadsPerMultiprocessor , numSms = get_resource_from_json(path)
 
     for i, node in enumerate(graph_module.graph.nodes):
         if not hasattr(node, 'info'):
@@ -311,7 +300,7 @@ def recompile(model_class_name, graph_module, inputs, all_streams, Priority_rang
 
     in_degree, torch_nodes = get_topo(graph_module.graph.nodes)
 
-    result = launch(torch_nodes,  in_degree, sharedMemPerBlock, regsPerBlock, maxThreadsPerBlock, all_streams, Priority_range)
+    result = launch(torch_nodes,  in_degree, sharedMemPerMultiprocessor, regsPerMultiprocessor, maxThreadsPerMultiprocessor, numSms , all_streams, Priority_range)
     size = len(result)
     for i in range(size - 1):
         torch_nodes[result[i]].append(torch_nodes[result[i+1]])
@@ -319,13 +308,22 @@ def recompile(model_class_name, graph_module, inputs, all_streams, Priority_rang
     graph_module.graph.lint()
     graph_module.recompile()
 
-    path = os.path.abspath(os.path.dirname(__file__))    
-    for i in inputs:
-        model_class_name += "_" + str(i.shape)
-    path += "/profile_result/" + model_class_name + "_parallel_CudaGraph" +".pt.trace.json"
+    with open('output.txt', 'w') as f:
+        sys.stdout = f
+        for node in graph_module.graph.nodes:
+            if node.info:  
+                names = [kernel["name"] for kernel in node.info]
+                print(';'.join(names))
+                # print(node.endtime)  
+        sys.stdout = sys.__stdout__
+    
 
-    if os.path.exists(path) is False:
-        ModelProfiler.profile_parallel_cudagraph(graph_module, inputs, path , all_streams)
+    # path = os.path.abspath(os.path.dirname(__file__))    
+    
+    # path += "/profile_result/" + model_class_name + "_parallel_CudaGraph(1)" +".pt.trace.json"
+
+    # # if os.path.exists(path) is False:
+    # ModelProfiler.profile_parallel_cudagraph(graph_module, inputs, path , all_streams)
 
     # get_endtime_from_json(path , graph_module.graph.nodes)
     # in_degree, torch_nodes = get_topo(graph_module.graph.nodes)
@@ -334,14 +332,6 @@ def recompile(model_class_name, graph_module, inputs, all_streams, Priority_rang
     # for node in graph_module.graph.nodes:
     #     print(node.need_record)
 
-    # with open('output.txt', 'w') as f:
-    #     sys.stdout = f
-    #     for node in graph_module.graph.nodes:
-    #         if node.info:  
-    #             names = [kernel["name"] for kernel in node.info]
-    #             print(';'.join(names))
-    #             print(node.endtime)  
-    #     sys.stdout = sys.__stdout__
     
     
 

@@ -212,7 +212,7 @@ if __name__ == '__main__':
     pynvml.nvmlShutdown()
     
     warm_ups = 10
-    iterations = 30
+    iterations = 300
     x = torch.randint(low=0, high=256, size=(1, 3, 224, 224), dtype=torch.float32).to(device="cuda:0")
     model = torchvision.models.googlenet().eval()
 

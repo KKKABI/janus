@@ -125,12 +125,12 @@ def capturer(inputs, model, copy_outputs: bool = False):
     model_class_name = model.__class__.__name__
     
     max_width = compute_max_parallel_width(fx_module)
-    print(max_width)
+    # print(max_width)
     priority_streams.create_priority_streams(max_width)
     Priority_range = priority_streams.get_Priorit_range()
     stream_ptrs = priority_streams.get_all_stream_ptrs()
     all_streams = [torch.cuda.ExternalStream(ptr) for ptr in stream_ptrs]
-    # all_streams.append(Stream())
+    all_streams.append(Stream())
     # sync_stream = all_streams[0]
     print(len(all_streams))
     graph = fx_module.graph
