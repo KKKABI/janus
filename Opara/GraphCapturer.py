@@ -2,7 +2,7 @@ import torch
 from torch.fx import Interpreter
 import torch._dynamo as dynamo
 from Opara import OperatorLauncher
-from Opara import StreamAllocator
+# from Opara import StreamAllocator
 from torch._functorch.partitioners import draw_graph
 from collections import defaultdict,deque
 from torch.cuda.streams import Stream, Event
@@ -45,14 +45,14 @@ class Scheduler(Interpreter):
 
         # if n.need_record == True:        
         #     n.event.record(n.stream)
-        n.event.record(n.stream)
+        # n.event.record(n.stream)
 
-        # is_record = False
-        # for user in n.users:
-        #     if n.stream != user.stream:
-        #         if is_record is False:
-        #             n.event.record(n.stream)
-        #             is_record = True
+        is_record = False
+        for user in n.users:
+            if n.stream != user.stream:
+                if is_record is False:
+                    n.event.record(n.stream)
+                    is_record = True
         return self.env[n]
     
   
@@ -130,8 +130,7 @@ def capturer(inputs, model, copy_outputs: bool = False):
     Priority_range = priority_streams.get_Priorit_range()
     stream_ptrs = priority_streams.get_all_stream_ptrs()
     all_streams = [torch.cuda.ExternalStream(ptr) for ptr in stream_ptrs]
-    all_streams.append(Stream())
-    # sync_stream = all_streams[0]
+    
     print(len(all_streams))
     graph = fx_module.graph
 
@@ -139,21 +138,21 @@ def capturer(inputs, model, copy_outputs: bool = False):
         setattr(node, 'stream', None)
         setattr(node, 'event', None)       
         setattr(node, 'event_to_wait', [])
-        setattr(node, 'need_record', False)
-        setattr(node, 'event_wait', None)
-
-    # all_events = []
-    for node in graph.nodes:
-        node.event = Event()
-        # all_events.append(node.event)
-
-    all_events = [torch.cuda.Event() for _ in range(len(all_streams))]
-    
+            
     OperatorLauncher.recompile(model_class_name, fx_module, inputs, all_streams, Priority_range)
 
-    # for node in fx_module.graph.nodes:
-    #     print(node.layer_index)
+    for node in graph.nodes:
+        node.event = Event()
+        
+    for node in graph.nodes:
+        for input_node in node.all_input_nodes:
+            if node.stream != input_node.stream:
+                if input_node.event not in node.event_to_wait:
+                    node.event_to_wait.append(input_node.event)
+
     
+   
+    all_events = [torch.cuda.Event() for _ in range(len(all_streams))]
     first_stream = all_streams[0]
     first_event = all_events[0]
     interpreter = Scheduler(fx_module)

@@ -34,7 +34,7 @@ def launch(nodes,  in_degree, sharedMemPerMultiprocessor, regsPerMultiprocessor,
                 shared_mem=info["args"].get("shared memory", 0),
                 registers=info["args"].get("registers per thread", 0) * 
                           info["args"]["block"][0] * info["args"]["block"][1] * info["args"]["block"][2],
-                warps=(info["args"]["block"][0] * info["args"]["block"][1] * info["args"]["block"][2]) // 32,
+                warps=(info["args"]["block"][0] * info["args"]["block"][1] * info["args"]["block"][2] + 32 - 1) // 32,
                 blocks=info["args"]["grid"][0] * info["args"]["grid"][1] * info["args"]["grid"][2]
             )
             for info in node.info
@@ -44,7 +44,7 @@ def launch(nodes,  in_degree, sharedMemPerMultiprocessor, regsPerMultiprocessor,
      # 初始化队列
     queue = deque()
    
-    last_stage_nodes = []
+   
     result = []
 
 
@@ -52,7 +52,7 @@ def launch(nodes,  in_degree, sharedMemPerMultiprocessor, regsPerMultiprocessor,
     ready_nodes = [name for name, deg in in_degree.items() if deg == 0]
     
     def enqueue_ready_nodes(ready_nodes):
-        queue.clear()       
+              
         for name in ready_nodes:
             node = nodes.get(name)
             kernels = kernel_profiles_from_node(node)            
@@ -61,43 +61,33 @@ def launch(nodes,  in_degree, sharedMemPerMultiprocessor, regsPerMultiprocessor,
 
     enqueue_ready_nodes(ready_nodes)
 
-    flag = True
-    while queue:
-        current_stage_nodes = []
-      
-        current_ready_set = set(queue)
 
-        while queue:
-            ready_ops = [op for _, op in queue]        
-            scheduled_ops = scheduler.schedule(ready_ops, current_time)       
-            for op in scheduled_ops:
-                node = nodes[op.name]
-                stream = all_streams[len(current_stage_nodes) % len(all_streams)]
-                node.stream = stream
-                if last_stage_nodes:
-                    for i, prev_node_name in enumerate(last_stage_nodes):
-                        prenode = nodes[prev_node_name]
-                        if prenode.stream != node.stream:
-                            node.event_to_wait.append(prenode.event)
-                current_stage_nodes.append(op.name)
-                result.append(op.name)
-            new_queue = deque()
-            scheduled_node_names = set(op.name for op in scheduled_ops)
-            for node_name, op in queue:
-                if node_name not in scheduled_node_names:
-                    new_queue.append((node_name, op))
-            queue = new_queue 
-            current_time = resource_model.run_until_next_launchable()      
+    while queue:
+        ready_ops = [op for _, op in queue]        
+        scheduled_ops = scheduler.schedule(ready_ops, current_time)
+        print(scheduled_ops)       
+        for i ,op in enumerate(scheduled_ops):
+            node = nodes[op.name]
+            stream = all_streams[i % len(all_streams)]
+            node.stream = stream               
+            result.append(op.name)
+        new_queue = deque()
+        scheduled_node_names = set(op.name for op in scheduled_ops)
+        for node_name, op in queue:
+            if node_name not in scheduled_node_names:
+                new_queue.append((node_name, op))
+        queue = new_queue 
+        # current_time = resource_model.run_until_next_launchable()      
         # 更新下一阶段
         next_ready = []
-        for name , _ in current_ready_set:
+        for name  in scheduled_node_names:
             for user in nodes[name].users:
                 in_degree[user.name] -= 1
                 if in_degree[user.name] == 0:
                     next_ready.append(user.name)
 
         enqueue_ready_nodes(next_ready)       
-        last_stage_nodes = current_stage_nodes
+       
        
     return result
 
@@ -295,8 +285,7 @@ def recompile(model_class_name, graph_module, inputs, all_streams, Priority_rang
     for i, node in enumerate(graph_module.graph.nodes):
         if not hasattr(node, 'info'):
             setattr(node, 'info', node2kernels[i])
-        if not hasattr(node, 'endtime'):
-            setattr(node, 'endtime', 0)   
+       
 
     in_degree, torch_nodes = get_topo(graph_module.graph.nodes)
 
@@ -335,13 +324,13 @@ def recompile(model_class_name, graph_module, inputs, all_streams, Priority_rang
     
     
 
-    # with open('output.txt', 'w') as f:
-    #     sys.stdout = f
-    #     for node in graph_module.graph.nodes:
-    #         if node.info:  
-    #             names = [kernel["name"] for kernel in node.info]
-    #             print(';'.join(names))  
-    #     sys.stdout = sys.__stdout__
+    with open('output.txt', 'w') as f:
+        sys.stdout = f
+        for node in graph_module.graph.nodes:
+            if node.info:  
+                names = [kernel["name"] for kernel in node.info]
+                print(';'.join(names))  
+        sys.stdout = sys.__stdout__
 
 
 
