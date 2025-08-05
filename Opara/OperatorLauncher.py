@@ -10,10 +10,30 @@ path = os.path.abspath(os.path.dirname(__file__))
 output_file_path = path + '/profile_result/output.txt'
 output_file = open(output_file_path, "w")
 
+def pop_lowPriorty_from_queue(queue ):
+    lowpriority = []
+    for node in list(queue):
+        if len(node.info) > 0:
+            if len(node.info) > 1:
+                for i in range(len(node.info)):
+                    if i == 0:
+                        continue
+                    node.info[0]["dur"] += node.info[i]["dur"]
+                    node.info[0]["args"]["warps per SM"] += node.info[i]["args"]["warps per SM"]
+                node.info[0]["args"]["warps per SM"] = node.info[0]["args"]["warps per SM"]/len(node.info)
+            
+            # if node.info[0]["dur"] < 20 and node.info[0]["args"]["warps per SM"] < 50:
+            if node.info[0]["dur"] < 20 and node.info[0]["args"]["warps per SM"] < 100:
+                node.is_lowpriority = True
+                queue.remove(node)
+                lowpriority.append(node)
+    return lowpriority
 
 
 
-def launch(nodes,  in_degree, sharedMemPerMultiprocessor, regsPerMultiprocessor, maxThreadsPerMultiprocessor, numSms , all_streams, Priority_range):
+
+
+def launch(nodes , in_degree, sharedMemPerMultiprocessor, regsPerMultiprocessor, maxThreadsPerMultiprocessor, numSms , all_streams ,max_width):
 
     sm_specs = {
         'shared_mem_total': sharedMemPerMultiprocessor,
@@ -39,101 +59,103 @@ def launch(nodes,  in_degree, sharedMemPerMultiprocessor, regsPerMultiprocessor,
             )
             for info in node.info
         ]
-  
-    
-     # 初始化队列
+           # 初始化队列
     queue = deque()
-   
-   
+    prestage_ops = []
     result = []
-
-
     # 当前轮 ready 节点（每轮使用新的容器记录 ready 节点）
-    ready_nodes = [name for name, deg in in_degree.items() if deg == 0]
     
-    def enqueue_ready_nodes(ready_nodes):
-              
-        for name in ready_nodes:
-            node = nodes.get(name)
+    def enqueue_ready_nodes(queue):
+        ready_ops = []             
+        for node in queue:            
             kernels = kernel_profiles_from_node(node)            
-            queue.append((name, OperatorTask(node.name, kernels)))
-            
+            ready_ops.append(OperatorTask(node.name, kernels))
+        return ready_ops
 
-    enqueue_ready_nodes(ready_nodes)
-
+    for node ,deg in  in_degree.items():
+        if deg == 0:
+            queue.append(node)
 
     while queue:
-        ready_ops = [op for _, op in queue]        
+        lowpriority_ops = pop_lowPriorty_from_queue(queue)
+        ready_ops = enqueue_ready_nodes(queue)        
         scheduled_ops = scheduler.schedule(ready_ops, current_time)
-        print(scheduled_ops)       
-        for i ,op in enumerate(scheduled_ops):
+
+        allocate_streams = []
+        # for i , op in enumerate(scheduled_ops):
+        #     result.append(op.name)
+        #     node = nodes[op.name]
+        #     stream = all_streams[i]
+        #     node.stream = stream
+        #     # print(node.stream)
+        for op in scheduled_ops: 
+            node = nodes[op.name]            
+            for input_node in node.all_input_nodes:
+                if input_node.name in prestage_ops and input_node.node_to_bool is False:
+                    result.append(op.name)
+                    node.stream = input_node.stream
+                    allocate_streams.append(node.stream)
+                    input_node.node_to_bool = True
+                    break
+            for pre_op in prestage_ops:
+                pre_node = nodes[pre_op]
+                if node.stream != pre_node.stream:
+                    node.event_to_wait.append(pre_node.event)
+        for op in scheduled_ops:
             node = nodes[op.name]
-            stream = all_streams[i % len(all_streams)]
-            node.stream = stream               
-            result.append(op.name)
+            if node.stream is None:
+                for i in range(max_width):
+                    if all_streams[i] not in allocate_streams:
+                        result.append(op.name)
+                        node.stream = all_streams[i]
+                        allocate_streams.append(node.stream)
+                        break
+            # print(node.stream)
+            for pre_op in prestage_ops:
+                pre_node = nodes[pre_op]
+                if node.stream != pre_node.stream:
+                    node.event_to_wait.append(pre_node.event)
+        prestage_ops.clear()
+        for op in scheduled_ops:
+            prestage_ops.append(op.name)
+
+        for node in lowpriority_ops:
+            result.append(node.name)
+            for input_node in node.all_input_nodes:
+                if input_node.node_to_bool is False and input_node.is_lowpriority is True:
+                    node.stream = input_node.stream
+                    # print(node.stream)
+                    input_node.node_to_bool = True
+                    break
+            if node.stream is None:
+                node.stream = Stream()
+                # print(node.stream)
+                all_streams.append(node.stream)
+        
         new_queue = deque()
-        scheduled_node_names = set(op.name for op in scheduled_ops)
-        for node_name, op in queue:
-            if node_name not in scheduled_node_names:
-                new_queue.append((node_name, op))
+        scheduled_node_names = []
+        for op in scheduled_ops:
+            scheduled_node_names.append(op.name)
+        for node in lowpriority_ops:
+            scheduled_node_names.append(node.name)
+        
+        for node in queue:
+            if node.name not in scheduled_node_names:
+                new_queue.append(node)
         queue = new_queue 
         # current_time = resource_model.run_until_next_launchable()      
         # 更新下一阶段
-        next_ready = []
+  
         for name  in scheduled_node_names:
             for user in nodes[name].users:
-                in_degree[user.name] -= 1
-                if in_degree[user.name] == 0:
-                    next_ready.append(user.name)
-
-        enqueue_ready_nodes(next_ready)       
-       
-       
+                in_degree[user] -= 1
+                if in_degree[user] == 0:
+                    queue.append(user)
     return result
-
-# def launch_2(nodes,  in_degree): 
-
-#     last_stage_nodes = []
-#     queue = deque()
-#     ready_nodes = [name for name, deg in in_degree.items() if deg == 0]
-
-#     def enqueue_ready_nodes(ready_nodes):
-#         queue.clear()        
-#         for name in ready_nodes:                    
-#             queue.append(name)
-           
-#     enqueue_ready_nodes(ready_nodes) 
     
-#     while queue:
-#         current_stage_nodes = []
-      
-#         current_ready_set = set(queue)
+    
 
-#         while queue:
-#             node_name = queue.pop()
-#             node = nodes[node_name]
-#             if last_stage_nodes:
-#                 for i, prev_node_name in enumerate(last_stage_nodes):
-#                     if i == 0:
-#                         prenode = nodes[prev_node_name]
-#                     else:
-#                         if nodes[prev_node_name].endtime > prenode.endtime:
-#                             prenode = nodes[prev_node_name]
-#                 node.event_wait = prenode.event
-#                 prenode.need_record = True                   
-                    
-#             current_stage_nodes.append(node_name)
-           
-#         # 更新下一阶段
-#         next_ready = []
-#         for name in current_ready_set:
-#             for user in nodes[name].users:
-#                 in_degree[user.name] -= 1
-#                 if in_degree[user.name] == 0:
-#                     next_ready.append(user.name)
 
-#         enqueue_ready_nodes(next_ready)       
-#         last_stage_nodes = current_stage_nodes
        
    
 import json
@@ -148,7 +170,6 @@ def get_resource_from_json(path):
         if "torch/fx/interpreter.py(97): run" in event["name"] and "run_node" not in event["name"]:
             step_num += 1
     # print("step_num", step_num)
-   
     # 获取run_node事件、kernel_launch事件、kernel事件
     run_node_events = []
     kernel_launch_events = []
@@ -194,83 +215,26 @@ def get_resource_from_json(path):
     return node2kernels, sharedMemPerMultiprocessor, regsPerMultiprocessor, maxThreadsPerMultiprocessor , numSms
 
 
-# def kernel_endtime_from_json(nodes , path ,step):
-#     with open(path) as f:
-#         data = json.load(f)
-#     run_node_events = []    
-#     for event in data["traceEvents"]:      
-#         if "run_node" in event["name"]:
-#             run_node_events.append(event)
-#     one_step_range_of_kernel = len(run_node_events) // step
-#     start = step - 1
-#     end = step
-#     run_node_events = run_node_events[start*one_step_range_of_kernel:end*one_step_range_of_kernel]
-
-#     for i , node in enumerate(nodes):
-#         node.endtime = run_node_events[i]["ts"] + run_node_events[i]["dur"]
-
-
-# def get_endtime_from_json(path , nodes):
-#     with open(path) as f:
-#         data = json.load(f)
-
-#     step_num = 0
-#     for event in data["traceEvents"]:
-#         if "Opara/ModelProfiler.py(27): run" in event["name"] and "run_node" not in event["name"]:
-#             step_num += 1
-    
-#     run_node_events = []
-#     kernel_launch_events = []
-#     kernel_events = []
-#     for event in data["traceEvents"]:
-#         if "run_node" in event["name"]:
-#             run_node_events.append(event)
-
-#         if event["name"] == "cudaLaunchKernel":
-#             kernel_launch_events.append(event)
-
-#         if event.get("cat", "None") == "kernel":
-#             kernel_events.append(event)
-
-
-#     # 计算获取一个step中的run_node事件、kernel_launch事件、kernel事件
-#     one_step_range_of_node = len(run_node_events) // step_num
-#     one_step_range_of_kernel_launch = len(kernel_launch_events) // step_num
-#     one_step_range_of_kernel = len(kernel_events) // step_num
-#     start = step_num - 1
-#     end = step_num
-#     run_node_events = run_node_events[start*one_step_range_of_node:end*one_step_range_of_node]
-#     kernel_launch_events = kernel_launch_events[start*one_step_range_of_kernel_launch:end*one_step_range_of_kernel_launch]
-#     kernel_events = kernel_events[start*one_step_range_of_kernel:end*one_step_range_of_kernel]
-
-
-#     # 根据时间轴范围获取由node事件触发的kernel_launch事件
-#     node2kernels = []
-#     kernel_num = 0
-#     for i, node_event in enumerate(run_node_events):
-#         node2kernels.append([])
-#         for j, kernel_launch_event in enumerate(kernel_launch_events):
-#             if node_event["ts"] <= kernel_launch_event["ts"] and node_event["ts"] + node_event["dur"] >= kernel_launch_event["ts"]:
-#                 node2kernels[i].append(kernel_events[j])
-#                 kernel_num += 1
-    
-#     for i , node in enumerate(nodes):
-#         if node2kernels[i]:
-#             for kernel in node2kernels[i]:
-#                 if kernel["ts"] + kernel["dur"] > node.endtime:
-#                     node.endtime = kernel["ts"] + kernel["dur"]
 
          
+# def get_topo(fx_nodes):
+#     nodes = {node.name: node for node in fx_nodes}
+#     in_degree = {node.name: 0 for node in nodes.values()}
+#     for node in nodes.values():
+#         for input_node in node.all_input_nodes:
+#             in_degree[node.name] += 1
+#     visited = set()
+#     return in_degree, nodes
+
 def get_topo(fx_nodes):
     nodes = {node.name: node for node in fx_nodes}
-    in_degree = {node.name: 0 for node in nodes.values()}
-    for node in nodes.values():
+    in_degree = {node: 0 for node in fx_nodes }
+    for node in fx_nodes:
         for input_node in node.all_input_nodes:
-            in_degree[node.name] += 1
-    visited = set()
-    return in_degree, nodes
+           in_degree[node] += 1
+    return nodes , in_degree
 
-def recompile(model_class_name, graph_module, inputs, all_streams, Priority_range):
+def recompile(model_class_name, graph_module, inputs, all_streams, max_width):
     
     path = os.path.abspath(os.path.dirname(__file__))
     # model_class_name = graph_module.__class__.__name__
@@ -287,9 +251,13 @@ def recompile(model_class_name, graph_module, inputs, all_streams, Priority_rang
             setattr(node, 'info', node2kernels[i])
        
 
-    in_degree, torch_nodes = get_topo(graph_module.graph.nodes)
+    torch_nodes , in_degree = get_topo(graph_module.graph.nodes)
 
-    result = launch(torch_nodes,  in_degree, sharedMemPerMultiprocessor, regsPerMultiprocessor, maxThreadsPerMultiprocessor, numSms , all_streams, Priority_range)
+    result = launch(torch_nodes , in_degree, sharedMemPerMultiprocessor, regsPerMultiprocessor, maxThreadsPerMultiprocessor, numSms , all_streams, max_width)
+    
+    # for stream in all_streams:
+    #     print(stream)
+        
     size = len(result)
     for i in range(size - 1):
         torch_nodes[result[i]].append(torch_nodes[result[i+1]])
@@ -297,14 +265,14 @@ def recompile(model_class_name, graph_module, inputs, all_streams, Priority_rang
     graph_module.graph.lint()
     graph_module.recompile()
 
-    with open('output.txt', 'w') as f:
-        sys.stdout = f
-        for node in graph_module.graph.nodes:
-            if node.info:  
-                names = [kernel["name"] for kernel in node.info]
-                print(';'.join(names))
-                # print(node.endtime)  
-        sys.stdout = sys.__stdout__
+    # with open('output.txt', 'w') as f:
+    #     sys.stdout = f
+    #     for node in graph_module.graph.nodes:
+    #         if node.info:  
+    #             names = [kernel["name"] for kernel in node.info]
+    #             print(';'.join(names))
+    #             # print(node.endtime)  
+    #     sys.stdout = sys.__stdout__
     
 
     # path = os.path.abspath(os.path.dirname(__file__))    

@@ -11,7 +11,7 @@ if __name__ == '__main__':
     # 配置参数
     warm_ups = 100
     iterations = 300
-    batch_size = 16  # 可根据GPU内存调整
+    batch_size = 1  # 可根据GPU内存调整
     input_size = 224  # ResNet的标准输入尺寸
     
     # 创建输入张量

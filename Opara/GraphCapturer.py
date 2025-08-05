@@ -30,10 +30,10 @@ class Scheduler(Interpreter):
         Returns:
             Any: The result of executing ``n``
         """
-        
-        for event in n.event_to_wait:
-            # print(n.name, n.stream)
-            n.stream.wait_event(event)
+        if n.event_to_wait:
+            for event in n.event_to_wait:
+                # print(n.name, n.stream)
+                n.stream.wait_event(event)
        
         torch.cuda.set_stream(stream=n.stream)
 
@@ -62,7 +62,6 @@ class Scheduler(Interpreter):
         self.env = {}
         self.args_iter = iter(args)   
       
-       
 
         for node in self.module.graph.nodes:        
             
@@ -125,24 +124,30 @@ def capturer(inputs, model, copy_outputs: bool = False):
     model_class_name = model.__class__.__name__
     
     max_width = compute_max_parallel_width(fx_module)
-    # print(max_width)
+
+    print("max_width :" , max_width)
+   
     priority_streams.create_priority_streams(max_width)
-    Priority_range = priority_streams.get_Priorit_range()
+    
     stream_ptrs = priority_streams.get_all_stream_ptrs()
     all_streams = [torch.cuda.ExternalStream(ptr) for ptr in stream_ptrs]
+
     
-    print(len(all_streams))
     graph = fx_module.graph
 
     for node in graph.nodes:
         setattr(node, 'stream', None)
         setattr(node, 'event', None)       
         setattr(node, 'event_to_wait', [])
-            
-    OperatorLauncher.recompile(model_class_name, fx_module, inputs, all_streams, Priority_range)
+        setattr(node, 'is_lowpriority', False)
+        setattr(node, 'node_to_bool', False)
 
     for node in graph.nodes:
         node.event = Event()
+            
+    OperatorLauncher.recompile(model_class_name, fx_module, inputs, all_streams , max_width)
+
+    print(stream for stream in all_streams)
         
     for node in graph.nodes:
         for input_node in node.all_input_nodes:
